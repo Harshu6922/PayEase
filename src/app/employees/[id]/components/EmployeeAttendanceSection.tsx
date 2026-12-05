@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/client'
 import { format, parse, getDaysInMonth } from 'date-fns'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Employee } from '@/types'
+import { computeDayPay } from '@/lib/payroll-utils'
 
 type AttendanceStatus = 'Present' | 'Absent' | 'Half Day'
 
@@ -119,34 +120,23 @@ export default function EmployeeAttendanceSection({ employee, companyId }: { emp
       const [sH] = startTime.split(':').map(Number)
       endTime = `${String(sH + Math.floor(standardHours / 2)).padStart(2, '0')}:00`
     }
-    let workedHours = 0, dailyPay = dailyWage
-    if (day.status === 'Absent') { workedHours = 0; dailyPay = 0 }
-    else if (day.status === 'Half Day') { workedHours = standardHours / 2; dailyPay = dailyWage / 2 }
-    else {
-      workedHours = calcHours(startTime, endTime)
-      const short = standardHours - workedHours
-      if (short > 0) dailyPay = dailyWage - short * hourlyRate
-    }
-    // For Absent days, deduction is 0 — the day is already excluded from earnings
-    // by the payroll formula. A deduction here would double-count the absence.
-    const deductionHours = day.status === 'Absent' ? 0
-      : day.status === 'Half Day' ? standardHours / 2
-      : Math.max(0, standardHours - workedHours)
-    const deductionAmount = day.status === 'Absent' ? 0
-      : dailyWage - Math.min(dailyPay, dailyWage)
+    const pay = computeDayPay({
+      status: day.status, dailyWage, standardHours,
+      workedHours: day.status === 'Present' ? calcHours(startTime, endTime) : 0,
+      overtimeMultiplier: employee.overtime_multiplier,
+    })
 
     const { error: upsertErr } = await supabase.from('attendance_records').upsert({
       company_id: companyId, employee_id: employee.id, date: day.date,
       status: day.status, start_time: startTime, end_time: endTime,
-      daily_wage: dailyWage, hourly_rate: hourlyRate, worked_hours: workedHours,
-      daily_pay: dailyPay, overtime_hours: 0, overtime_amount: 0,
-      deduction_hours: deductionHours, deduction_amount: deductionAmount,
+      daily_wage: dailyWage, hourly_rate: hourlyRate,
+      ...pay,
     }, { onConflict: 'employee_id,date' })
 
     if (upsertErr) {
       setError(upsertErr.message)
     } else {
-      setDays(prev => prev.map(d => d.date === day.date ? { ...d, dirty: false, exists: true, worked_hours: workedHours, deduction_amount: deductionAmount } : d))
+      setDays(prev => prev.map(d => d.date === day.date ? { ...d, dirty: false, exists: true, worked_hours: pay.worked_hours, deduction_amount: pay.deduction_amount, overtime_amount: pay.overtime_amount } : d))
       setSavedDates(prev => new Set(prev).add(day.date))
       setTimeout(() => setSavedDates(prev => { const s = new Set(prev); s.delete(day.date); return s }), 2000)
     }

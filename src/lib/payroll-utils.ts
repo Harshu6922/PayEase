@@ -66,7 +66,7 @@ export function calculateDailyPayroll(
 
   if (workedHours > employee.standard_working_hours) {
     overtimeHours = round2(workedHours - employee.standard_working_hours);
-    overtimeAmount = round2(overtimeHours * hourlyRate);
+    overtimeAmount = round2(overtimeHours * hourlyRate * overtimeMultiplier(employee.overtime_multiplier));
   } else if (workedHours < employee.standard_working_hours) {
     deductionHours = round2(employee.standard_working_hours - workedHours);
     deductionAmount = round2(deductionHours * hourlyRate);
@@ -81,6 +81,57 @@ export function calculateDailyPayroll(
     overtime_amount: overtimeAmount,
     deduction_hours: deductionHours,
     deduction_amount: deductionAmount,
+  };
+}
+
+function overtimeMultiplier(value: number | null | undefined): number {
+  const m = Number(value);
+  return m > 0 ? m : 1;
+}
+
+/**
+ * Pay, overtime and deduction for one attendance day. `daily_pay` never exceeds
+ * the daily wage; hours beyond standard are paid separately as overtime at
+ * hourly rate × the employee's overtime multiplier (1× when unset).
+ * Absent days record nothing: they're already excluded from earnings by
+ * per-day × days-worked, so a deduction would double-count the absence.
+ */
+export function computeDayPay(opts: {
+  status: string;
+  dailyWage: number;
+  standardHours: number;
+  workedHours: number;
+  overtimeMultiplier?: number | null;
+}) {
+  const { status, dailyWage, standardHours } = opts;
+  if (status === "Absent") {
+    return { worked_hours: 0, daily_pay: 0, overtime_hours: 0, overtime_amount: 0, deduction_hours: 0, deduction_amount: 0 };
+  }
+
+  const hourlyRate = dailyWage / standardHours;
+  if (status === "Half Day") {
+    const half = standardHours / 2;
+    return {
+      worked_hours: half,
+      daily_pay: dailyWage / 2,
+      overtime_hours: 0,
+      overtime_amount: 0,
+      deduction_hours: half,
+      deduction_amount: dailyWage / 2,
+    };
+  }
+
+  const worked = opts.workedHours;
+  const shortHours = Math.max(0, standardHours - worked);
+  const extraHours = Math.max(0, worked - standardHours);
+  const dailyPay = dailyWage - shortHours * hourlyRate;
+  return {
+    worked_hours: worked,
+    daily_pay: dailyPay,
+    overtime_hours: round2(extraHours),
+    overtime_amount: round2(extraHours * hourlyRate * overtimeMultiplier(opts.overtimeMultiplier)),
+    deduction_hours: shortHours,
+    deduction_amount: dailyWage - dailyPay,
   };
 }
 

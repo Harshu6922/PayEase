@@ -37,10 +37,9 @@ type StoredRow = Pick<
  * Recomputes the divisor-dependent payroll columns for a stored attendance row
  * when the employee's `salary_divisor` changes.
  *
- * Every monetary field the app records is linear in the daily wage (the two
- * attendance save paths always set `overtime = 0` and
- * `deduction = daily_wage - daily_pay`). So rather than recomputing from times
- * — which would inject overtime the app never records — we **rescale** the
+ * Every monetary field the app records is linear in the daily wage (pay,
+ * deduction and overtime are all hours × hourly rate, see computeDayPay).
+ * So rather than recomputing from times we **rescale** the
  * stored amounts by `newDailyWage / oldDailyWage`, preserving worked/overtime/
  * deduction hours and the recording logic exactly.
  *

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateRates, effectiveDivisor, calculateDailyPayroll } from '../payroll-utils';
+import { calculateRates, effectiveDivisor, calculateDailyPayroll, computeDayPay } from '../payroll-utils';
 
 const base = {
   monthly_salary: 26000,
@@ -50,5 +50,54 @@ describe('calculateDailyPayroll scales with divisor', () => {
     // worked 4h of 8h standard -> deduction 4h * 125 = 500
     const r = calculateDailyPayroll({ ...base, salary_divisor: 26 }, '2026-06-10', '09:00', '13:00');
     expect(r.deduction_amount).toBe(500);
+  });
+
+  it('applies the employee overtime multiplier to extra hours', () => {
+    // 10h of 8h -> 2h OT * 125 * 1.5 = 375
+    const r = calculateDailyPayroll({ ...base, salary_divisor: 26, overtime_multiplier: 1.5 }, '2026-06-10', '09:00', '19:00');
+    expect(r.overtime_hours).toBe(2);
+    expect(r.overtime_amount).toBe(375);
+  });
+});
+
+describe('computeDayPay', () => {
+  const day = { dailyWage: 1000, standardHours: 8 };
+
+  it('pays overtime for hours beyond standard at 1x by default', () => {
+    const r = computeDayPay({ ...day, status: 'Present', workedHours: 10 });
+    expect(r.daily_pay).toBe(1000);
+    expect(r.overtime_hours).toBe(2);
+    expect(r.overtime_amount).toBe(250);
+    expect(r.deduction_amount).toBe(0);
+  });
+
+  it('uses the overtime multiplier', () => {
+    const r = computeDayPay({ ...day, status: 'Present', workedHours: 9, overtimeMultiplier: 2 });
+    expect(r.overtime_amount).toBe(250);
+  });
+
+  it('treats a missing or zero multiplier as 1x', () => {
+    expect(computeDayPay({ ...day, status: 'Present', workedHours: 9, overtimeMultiplier: null }).overtime_amount).toBe(125);
+    expect(computeDayPay({ ...day, status: 'Present', workedHours: 9, overtimeMultiplier: 0 }).overtime_amount).toBe(125);
+  });
+
+  it('deducts short hours and gives no overtime', () => {
+    const r = computeDayPay({ ...day, status: 'Present', workedHours: 6 });
+    expect(r.daily_pay).toBe(750);
+    expect(r.deduction_hours).toBe(2);
+    expect(r.deduction_amount).toBe(250);
+    expect(r.overtime_amount).toBe(0);
+  });
+
+  it('half day pays half and never earns overtime', () => {
+    const r = computeDayPay({ ...day, status: 'Half Day', workedHours: 4 });
+    expect(r.daily_pay).toBe(500);
+    expect(r.deduction_amount).toBe(500);
+    expect(r.overtime_amount).toBe(0);
+  });
+
+  it('absent records nothing', () => {
+    const r = computeDayPay({ ...day, status: 'Absent', workedHours: 0 });
+    expect(r).toEqual({ worked_hours: 0, daily_pay: 0, overtime_hours: 0, overtime_amount: 0, deduction_hours: 0, deduction_amount: 0 });
   });
 });

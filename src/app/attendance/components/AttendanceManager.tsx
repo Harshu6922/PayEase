@@ -9,6 +9,7 @@ import type { Database } from '@/types/supabase';
 import type { Employee, AttendanceRecord } from '@/types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import BiometricImportModal from './BiometricImportModal';
+import { computeDayPay } from '@/lib/payroll-utils';
 
 type AttendanceStatus = 'Present' | 'Absent' | 'Half Day';
 
@@ -287,26 +288,15 @@ export default function AttendanceManager({
           const [sH] = startTime.split(':').map(Number);
           endTime = `${String(sH + Math.floor(standardHours / 2)).padStart(2, '0')}:00`;
         }
-        let workedHours = 0, dailyPay = dailyWage;
-        if (status === 'Absent') { workedHours = 0; dailyPay = 0; }
-        else if (status === 'Half Day') { workedHours = standardHours / 2; dailyPay = dailyWage / 2; }
-        else {
-          workedHours = calculateHours(startTime, endTime);
-          const short = standardHours - workedHours;
-          if (short > 0) dailyPay = dailyWage - short * hourlyRate;
-        }
-        // For Absent days, deduction is 0 — the day is already excluded from earnings
-        // by the payroll formula (per_day × days_worked). Adding a deduction here
-        // would double-count the absence and silently underpay the employee.
-        const deductionHours = status === 'Absent' ? 0
-          : status === 'Half Day' ? standardHours / 2
-          : Math.max(0, standardHours - workedHours);
-        const deductionAmount = status === 'Absent' ? 0 : dailyWage - dailyPay;
+        const pay = computeDayPay({
+          status, dailyWage, standardHours,
+          workedHours: status === 'Present' ? calculateHours(startTime, endTime) : 0,
+          overtimeMultiplier: emp.overtime_multiplier,
+        });
         return {
           company_id: verifiedCompanyId, employee_id: emp.id, date: globalDate, status,
           start_time: startTime, end_time: endTime, daily_wage: dailyWage, hourly_rate: hourlyRate,
-          worked_hours: workedHours, daily_pay: dailyPay, overtime_hours: 0, overtime_amount: 0,
-          deduction_hours: deductionHours, deduction_amount: deductionAmount,
+          ...pay,
         };
       });
 
