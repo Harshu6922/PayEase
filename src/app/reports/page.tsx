@@ -134,6 +134,38 @@ export default async function ReportsPage({
     entry.advances.sort((x, y) => x.advance_date.localeCompare(y.advance_date))
   })
 
+  // Earlier months that may still need to absorb outstanding advances: from the
+  // oldest outstanding advance's month up to the month before the one viewed.
+  const oldestAdvanceDate = Object.values(outstandingByEmployee)
+    .flatMap(e => e.advances.map(a => a.advance_date))
+    .sort()[0]
+  let prior: {
+    attendance: any[]; workEntries: any[]; dailyAttendance: any[]; payments: { employee_id: string; month: string }[]
+  } | null = null
+  if (oldestAdvanceDate && oldestAdvanceDate < startDate) {
+    const priorStart = `${oldestAdvanceDate.slice(0, 7)}-01`
+    const [pAtt, pWe, pDaily, pPay] = await Promise.all([
+      supabase.from('attendance_records')
+        .select('employee_id, date, worked_hours, overtime_hours, overtime_amount, deduction_amount')
+        .eq('company_id', companyId).gte('date', priorStart).lt('date', startDate),
+      supabase.from('work_entries')
+        .select('employee_id, item_id, quantity, date, total_amount')
+        .eq('company_id', companyId).gte('date', priorStart).lt('date', startDate),
+      supabase.from('daily_attendance')
+        .select('employee_id, date, pay_amount')
+        .eq('company_id', companyId).gte('date', priorStart).lt('date', startDate),
+      supabase.from('payments')
+        .select('employee_id, month')
+        .eq('company_id', companyId).gte('month', priorStart.slice(0, 7)).lt('month', selectedMonthStr),
+    ])
+    prior = {
+      attendance: pAtt.data || [],
+      workEntries: pWe.data || [],
+      dailyAttendance: pDaily.data || [],
+      payments: (pPay.data || []) as any[],
+    }
+  }
+
   // Fetch payments for this month (for balance display in Pay column)
   const { data: monthPayments } = await supabase
     .from('payments')
@@ -205,6 +237,7 @@ export default async function ReportsPage({
         agentRates={(agentRates || []) as any[]}
         dailyAttendance={(dailyAttendance || []) as any[]}
         outstandingByEmployee={outstandingByEmployee}
+        prior={prior}
         companyName={companyName}
         companyId={companyId}
         monthPayments={(monthPayments || []) as any[]}

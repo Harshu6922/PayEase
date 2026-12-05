@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { formatINR } from '@/lib/payroll-utils'
+import { advanceDueForMonth, monthsBetween } from '@/lib/advance-allocation'
 import { format } from 'date-fns'
 import { getPrevMonth, calcPrevBalance, downloadPdf } from '@/lib/pdf-utils'
 import type { PayrollRow, Payment } from '@/types'
@@ -67,6 +68,12 @@ interface PayrollDashboardProps {
   monthPayments: Payment[]
   advanceRepaidThisMonth?: Record<string, number>
   userRole?: 'admin' | 'viewer'
+  prior?: {
+    attendance: AttendanceRecord[]
+    workEntries: WorkEntry[]
+    dailyAttendance: LegacyDailyRecord[]
+    payments: { employee_id: string; month: string }[]
+  } | null
 }
 
 // Calculation Engine pure function
@@ -78,7 +85,9 @@ function calculatePayroll(
   workingDays: number,
   outstandingByEmployee: Record<string, { totalOutstanding: number; advances: { id: string; remaining: number; advance_date: string }[] }> = {},
   legacyDaily: LegacyDailyRecord[] = [],
-  advanceRepaidByEmployee: Record<string, number> = {}
+  advanceRepaidByEmployee: Record<string, number> = {},
+  // Past months recover at most what they earned; the rest carries to later months.
+  capAdvancesAtNet = false
 ) {
   let totalPayable = 0
   let totalRecoverable = 0
@@ -131,7 +140,9 @@ function calculatePayroll(
     const recorded_deduction = advanceRepaidByEmployee[emp.id]
     const advance_deduction = recorded_deduction !== undefined
       ? recorded_deduction
-      : total_advances_outstanding
+      : capAdvancesAtNet
+        ? Math.min(total_advances_outstanding, Math.max(0, net_before_advance))
+        : total_advances_outstanding
     const final_payable_salary = Math.round((net_before_advance - advance_deduction) * 100) / 100
 
     if (final_payable_salary >= 0) {
@@ -222,6 +233,7 @@ export default function PayrollDashboard({
   monthPayments,
   advanceRepaidThisMonth = {},
   userRole = 'admin',
+  prior = null,
 }: PayrollDashboardProps) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -258,9 +270,50 @@ export default function PayrollDashboard({
   const prevMonth = useMemo(() => getPrevMonth(selectedMonth), [selectedMonth])
   const daysInPrevMonth = useMemo(() => getDaysInMonth(prevMonth), [prevMonth])
 
+  // Outstanding advances that belong to THIS month, after earlier unpaid months
+  // have absorbed what their earnings cover (so no advance is counted twice).
+  const advancesDue = useMemo(() => {
+    if (!prior) return outstandingByEmployee
+    const oldest = Object.values(outstandingByEmployee)
+      .flatMap(e => e.advances.map(a => a.advance_date.slice(0, 7)))
+      .sort()[0]
+    if (!oldest) return outstandingByEmployee
+
+    const inMonth = (m: string) => (r: { date?: string }) => (r.date ?? '').startsWith(m)
+    const netByMonth = monthsBetween(oldest, selectedMonth).map(m => {
+      const { rows } = calculatePayroll(
+        employees,
+        prior.attendance.filter(inMonth(m)),
+        prior.workEntries.filter(inMonth(m)),
+        agentRates,
+        getDaysInMonth(m),
+        {},
+        prior.dailyAttendance.filter(inMonth(m)),
+        {}
+      )
+      const net: Record<string, number> = {}
+      rows.forEach(r => { net[r.employee_id] = r.earned_salary + r.total_overtime_amount - r.total_deduction_amount })
+      return { month: m, net }
+    })
+    const settled = new Set(prior.payments.map(p => `${p.employee_id}|${p.month}`))
+
+    return Object.fromEntries(Object.entries(outstandingByEmployee).map(([empId, entry]) => [
+      empId,
+      {
+        ...entry,
+        totalOutstanding: advanceDueForMonth(
+          selectedMonth,
+          entry.advances,
+          netByMonth.map(({ month, net }) => ({ month, net: net[empId] ?? 0, settled: settled.has(`${empId}|${month}`) }))
+        ),
+      },
+    ]))
+  }, [prior, outstandingByEmployee, employees, agentRates, selectedMonth])
+
+  const isPastMonth = selectedMonth < format(new Date(), 'yyyy-MM')
   const computedPayroll = useMemo(() => {
-    return calculatePayroll(employees, attendance, workEntries, agentRates, actualDaysInMonth, outstandingByEmployee, dailyAttendance, advanceRepaidThisMonth)
-  }, [employees, attendance, workEntries, agentRates, actualDaysInMonth, outstandingByEmployee, dailyAttendance, advanceRepaidThisMonth])
+    return calculatePayroll(employees, attendance, workEntries, agentRates, actualDaysInMonth, advancesDue, dailyAttendance, advanceRepaidThisMonth, isPastMonth)
+  }, [employees, attendance, workEntries, agentRates, actualDaysInMonth, advancesDue, dailyAttendance, advanceRepaidThisMonth, isPastMonth])
 
   const prevBalances = useMemo((): Record<string, number> => {
     if (!paidUpToDay) return {}
@@ -804,6 +857,7 @@ export default function PayrollDashboard({
           currentMonthPayable={paymentModal.payable}
           companyId={companyId}
           outstandingAdvances={outstandingByEmployee[paymentModal.row.employee_id] ?? { totalOutstanding: 0, advances: [] }}
+          advanceDue={paymentModal.row.total_advances}
           onClose={() => setPaymentModal(null)}
           onPaymentRecorded={async () => {
             const { createClient } = await import('@/lib/supabase/client')

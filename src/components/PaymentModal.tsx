@@ -15,6 +15,8 @@ interface PaymentModalProps {
     totalOutstanding: number
     advances: { id: string; remaining: number; advance_date: string }[]
   }
+  /** Most advance to recover this month, as allocated on the Reports page. */
+  advanceDue?: number
   onClose: () => void
   onPaymentRecorded: () => void
 }
@@ -28,6 +30,7 @@ export default function PaymentModal({
   currentMonthPayable,
   companyId,
   outstandingAdvances,
+  advanceDue,
   onClose,
   onPaymentRecorded,
 }: PaymentModalProps) {
@@ -91,6 +94,8 @@ export default function PaymentModal({
       const outstandingAdvancesList: { id: string; remaining: number; advance_date: string }[] = []
       let total = 0
       ;(advancesRes.data || []).forEach((a: any) => {
+        // An advance is recovered only from the month it was given onward.
+        if (a.advance_date.slice(0, 7) > month) return
         const remaining = Number(a.amount) - (repaidByAdvance[a.id] ?? 0)
         if (remaining > 0) {
           outstandingAdvancesList.push({ id: a.id, remaining, advance_date: a.advance_date })
@@ -120,7 +125,7 @@ export default function PaymentModal({
   // otherwise use current outstanding (for employees not yet paid)
   const advanceDeduction = salaryDeductionsForThisMonth > 0
     ? salaryDeductionsForThisMonth
-    : Math.min(liveOutstanding?.totalOutstanding ?? 0, currentMonthPayable)
+    : Math.min(liveOutstanding?.totalOutstanding ?? 0, advanceDue ?? Infinity, currentMonthPayable)
   const netMonthPayable = Math.round((currentMonthPayable - advanceDeduction) * 100) / 100
 
   const paymentsThisMonth = payments
