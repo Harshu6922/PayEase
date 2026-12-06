@@ -156,6 +156,10 @@ function calculatePayroll(
       display_id: emp.employee_id,
       full_name: emp.full_name,
       worker_type: emp.worker_type,
+      // Monthly salary, or the day rate for daily workers; commission has none.
+      full_salary: emp.worker_type === 'salaried' ? Number(emp.monthly_salary)
+        : emp.worker_type === 'daily' ? Number(emp.daily_rate ?? 0)
+        : null,
       total_worked_days,
       earned_salary,
       total_overtime_amount,
@@ -359,6 +363,16 @@ export default function PayrollDashboard({
   const totalDeductions = useMemo(() => {
     return computedPayroll.rows.reduce((sum, row) => sum + row.total_deduction_amount + row.total_advances, 0)
   }, [computedPayroll.rows])
+
+  const columnTotals = useMemo(() => computedPayroll.rows.reduce(
+    (t, row) => ({
+      earned: t.earned + row.earned_salary,
+      overtime: t.overtime + row.total_overtime_amount,
+      hourly: t.hourly + row.total_deduction_amount,
+      advances: t.advances + row.total_advances,
+    }),
+    { earned: 0, overtime: 0, hourly: 0, advances: 0 }
+  ), [computedPayroll.rows])
 
   const filteredRows = useMemo(() => {
     let rows = computedPayroll.rows
@@ -658,14 +672,18 @@ export default function PayrollDashboard({
 
           {/* Table */}
           <div className="overflow-x-auto">
-            <table className="w-full text-left min-w-[800px]">
+            <table className="w-full text-left min-w-[1250px]">
               <thead>
                 <tr className="text-[#afa7c2] text-[11px] font-bold tracking-widest uppercase border-b border-[#4b455c]/10">
                   <th className="px-6 py-4">Employee</th>
                   <th className="px-6 py-4 text-center">Type</th>
-                  <th className="px-6 py-4 text-right">Days</th>
-                  <th className="px-6 py-4 text-right">Deductions</th>
-                  <th className="px-6 py-4 text-right">Net Payable</th>
+                  <th className="px-6 py-4 text-right">Days Worked</th>
+                  <th className="px-6 py-4 text-right">Full Salary</th>
+                  <th className="px-6 py-4 text-right">Earned</th>
+                  <th className="px-6 py-4 text-right">Overtime</th>
+                  <th className="px-6 py-4 text-right">Hourly Deductions</th>
+                  <th className="px-6 py-4 text-right">Advances</th>
+                  <th className="px-6 py-4 text-right">Net Salary</th>
                   <th className="px-6 py-4 text-right">Amount Left</th>
                   <th className="px-6 py-4 text-center">Status</th>
                   <th className="px-6 py-4 text-center">Actions</th>
@@ -674,7 +692,7 @@ export default function PayrollDashboard({
               <tbody className="divide-y divide-[#4b455c]/10">
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-6 py-16 text-center text-sm text-[#afa7c2]">
+                    <td colSpan={12} className="px-6 py-16 text-center text-sm text-[#afa7c2]">
                       {searchQuery.trim()
                         ? 'No employees match your search.'
                         : 'No active employees found to calculate payroll for.'}
@@ -718,15 +736,41 @@ export default function PayrollDashboard({
                           {row.total_worked_days}
                         </td>
 
-                        {/* Deductions */}
-                        <td className="px-6 py-4 text-right text-sm font-semibold text-red-400">
-                          {(row.total_deduction_amount + row.total_advances) > 0
-                            ? `-${formatINR(row.total_deduction_amount + row.total_advances)}`
-                            : <span className="text-[#afa7c2]">—</span>
+                        {/* Full Salary */}
+                        <td className="px-6 py-4 text-right text-sm text-[#ebe1fe]">
+                          {row.full_salary == null
+                            ? <span className="text-[#afa7c2]">—</span>
+                            : <>{formatINR(row.full_salary)}{row.worker_type === 'daily' && <span className="text-[10px] text-[#afa7c2]"> /day</span>}</>
                           }
                         </td>
 
-                        {/* Net Payable */}
+                        {/* Earned for days worked */}
+                        <td className="px-6 py-4 text-right text-sm font-semibold text-[#ebe1fe]">
+                          {formatINR(row.earned_salary)}
+                        </td>
+
+                        {/* Overtime */}
+                        <td className="px-6 py-4 text-right text-sm font-semibold text-emerald-400">
+                          {row.total_overtime_amount > 0
+                            ? `+${formatINR(row.total_overtime_amount)}`
+                            : <span className="text-[#afa7c2]">—</span>}
+                        </td>
+
+                        {/* Hourly Deductions */}
+                        <td className="px-6 py-4 text-right text-sm font-semibold text-red-400">
+                          {row.total_deduction_amount > 0
+                            ? `-${formatINR(row.total_deduction_amount)}`
+                            : <span className="text-[#afa7c2]">—</span>}
+                        </td>
+
+                        {/* Advances */}
+                        <td className="px-6 py-4 text-right text-sm font-semibold text-red-400">
+                          {row.total_advances > 0
+                            ? `-${formatINR(row.total_advances)}`
+                            : <span className="text-[#afa7c2]">—</span>}
+                        </td>
+
+                        {/* Net Salary */}
                         <td className="px-6 py-4 text-right">
                           {isRecover ? (
                             <span className="text-sm font-bold text-red-400">
@@ -819,11 +863,20 @@ export default function PayrollDashboard({
               {filteredRows.length > 0 && (
                 <tfoot>
                   <tr className="border-t-2 border-[#bd9dff]/10" style={{ background: 'rgba(189,157,255,0.03)' }}>
-                    <td className="px-6 py-4 text-sm font-bold text-[#afa7c2] uppercase tracking-wider" colSpan={3}>
+                    <td className="px-6 py-4 text-sm font-bold text-[#afa7c2] uppercase tracking-wider" colSpan={4}>
                       Totals ({filteredRows.length} employees)
                     </td>
+                    <td className="px-6 py-4 text-right text-sm font-bold text-[#ebe1fe]">
+                      {formatINR(columnTotals.earned)}
+                    </td>
+                    <td className="px-6 py-4 text-right text-sm font-bold text-emerald-400">
+                      +{formatINR(columnTotals.overtime)}
+                    </td>
                     <td className="px-6 py-4 text-right text-sm font-bold text-red-400">
-                      -{formatINR(totalDeductions)}
+                      -{formatINR(columnTotals.hourly)}
+                    </td>
+                    <td className="px-6 py-4 text-right text-sm font-bold text-red-400">
+                      -{formatINR(columnTotals.advances)}
                     </td>
                     <td className="px-6 py-4 text-right text-sm font-bold text-[#D4A847]">
                       {formatINR(computedPayroll.netPayout)}
