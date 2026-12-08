@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateRates, effectiveDivisor, calculateDailyPayroll, computeDayPay } from '../payroll-utils';
+import { calculateRates, effectiveDivisor, calculateDailyPayroll, computeDayPay, computePaidOffWorked } from '../payroll-utils';
 
 const base = {
   monthly_salary: 26000,
@@ -99,5 +99,18 @@ describe('computeDayPay', () => {
   it('absent records nothing', () => {
     const r = computeDayPay({ ...day, status: 'Absent', workedHours: 0 });
     expect(r).toEqual({ worked_hours: 0, daily_pay: 0, overtime_hours: 0, overtime_amount: 0, deduction_hours: 0, deduction_amount: 0 });
+  });
+});
+
+describe('computePaidOffWorked', () => {
+  const day = { dailyWage: 1000, standardHours: 8, overtimeMultiplier: 2 };
+  it('adds a second day of pay for a full day worked', () => {
+    expect(computePaidOffWorked({ ...day, workedHours: 8 })).toMatchObject({ daily_pay: 1000, overtime_amount: 1000, deduction_amount: 0 });
+  });
+  it('pays a short day by the hour, without cutting the paid off', () => {
+    expect(computePaidOffWorked({ ...day, workedHours: 4 })).toMatchObject({ daily_pay: 1000, overtime_amount: 500, deduction_amount: 0 });
+  });
+  it('uses the overtime multiplier only beyond standard hours', () => {
+    expect(computePaidOffWorked({ ...day, workedHours: 10 }).overtime_amount).toBe(1500);
   });
 });

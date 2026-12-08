@@ -440,7 +440,7 @@ export default function AttendanceManager({
               </button>
               {companyId && (
                 <button onClick={() => setIsImportOpen(true)} className="text-xs font-bold px-4 py-2 rounded-xl border border-[#bd9dff]/20 text-[#bd9dff] hover:bg-[#bd9dff]/10 transition-colors">
-                  Import Biometric
+                  Import Punch File
                 </button>
               )}
             </>
@@ -594,7 +594,7 @@ export default function AttendanceManager({
         <BiometricImportModal
           employees={employees}
           companyId={companyId}
-          onImportComplete={(date) => { setGlobalDate(date); setIsImportOpen(false); }}
+          onImportComplete={(date) => { setGlobalDate(date); fetchExistingRecords(date); setIsImportOpen(false); }}
           onClose={() => setIsImportOpen(false)}
         />
       )}

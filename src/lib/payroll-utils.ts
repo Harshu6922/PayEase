@@ -136,6 +136,30 @@ export function computeDayPay(opts: {
 }
 
 /**
+ * Pay for working on a weekly off that is already paid: the full day's wage for
+ * the off, plus every hour worked. The extra is stored as overtime because a
+ * date holds one attendance row and payroll adds overtime on top of the day.
+ */
+export function computePaidOffWorked(opts: {
+  dailyWage: number;
+  standardHours: number;
+  workedHours: number;
+  overtimeMultiplier?: number | null;
+}) {
+  const { dailyWage, standardHours, workedHours } = opts;
+  const normal = Math.min(workedHours, standardHours);
+  const extra = workedHours - normal;
+  return {
+    worked_hours: workedHours,
+    daily_pay: dailyWage,
+    overtime_hours: round2(workedHours),
+    overtime_amount: round2((dailyWage / standardHours) * (normal + extra * overtimeMultiplier(opts.overtimeMultiplier))),
+    deduction_hours: 0,
+    deduction_amount: 0,
+  };
+}
+
+/**
  * Formats amount into INR format (e.g. ₹ 1,50,000.00)
  */
 export function formatINR(amount: number): string {

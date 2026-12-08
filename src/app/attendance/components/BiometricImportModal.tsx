@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import PunchSheetImport from './PunchSheetImport';
 import { parseBiometricCsv } from '@/lib/biometric-utils';
 import { calculateDailyPayroll } from '@/lib/payroll-utils';
 import type { Employee, ParsedPunchRow } from '@/types';
@@ -32,6 +33,7 @@ export default function BiometricImportModal({
 }: Props) {
   const supabase = createClient() as unknown as SupabaseClient<Database>;
   const [step, setStep] = useState<'upload' | 'preview'>('upload');
+  const [excelFile, setExcelFile] = useState<File | null>(null);
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [isFetching, setIsFetching] = useState(false);
@@ -71,6 +73,7 @@ export default function BiometricImportModal({
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (/\.xlsx?$/i.test(file.name)) { setExcelFile(file); return; }
 
     setParseError(null);
     setIsFetching(true);
@@ -155,7 +158,7 @@ export default function BiometricImportModal({
             company_id: companyId,
             employee_id: emp.id,
             date: row.parsed.date,
-            status: 'present',
+            status: 'Present',
             start_time: inTime,
             end_time: outTime,
             daily_wage: computed.daily_wage,
@@ -212,6 +215,10 @@ export default function BiometricImportModal({
 
   // ── Render ────────────────────────────────────────────────────────────────
 
+  if (excelFile) {
+    return <PunchSheetImport file={excelFile} employees={employees} companyId={companyId} onImportComplete={onImportComplete} onClose={onClose} />;
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div className="w-full max-w-5xl rounded-xl bg-white shadow-xl flex flex-col max-h-[90vh]">
@@ -228,15 +235,15 @@ export default function BiometricImportModal({
           {step === 'upload' && (
             <div className="space-y-4">
               <p className="text-sm text-gray-600">
-                Upload a CSV exported from your biometric device. Required columns:{' '}
+                Upload the monthly Excel file from your punching machine (for example 11Summary-01.xls), or a CSV with columns:{' '}
                 <code className="bg-gray-100 px-1 rounded text-xs">Name, Date, Time</code>
               </p>
               <p className="text-xs text-gray-500">
-                Example format: each employee has alternating in/out rows per day.
+                You can check everything before it is saved.
               </p>
               <input
                 type="file"
-                accept=".csv"
+                accept=".csv,.xls,.xlsx"
                 onChange={handleFileChange}
                 disabled={isFetching}
                 className="block w-full text-sm text-gray-600 dark:text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 disabled:opacity-50"
